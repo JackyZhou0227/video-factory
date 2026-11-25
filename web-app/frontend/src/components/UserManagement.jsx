@@ -44,13 +44,16 @@ function formatDateTime(value) {
   }).format(date);
 }
 
-function UserRow({ user, currentUserId, canManageRoles, onOpenReset, onOpenRole, onRoleChange, onApprove, onReject, resettingUserId, updatingRoleUserId, actingUserId }) {
+function UserRow({ user, currentUserId, canManageRoles, actorIsAdmin, onOpenReset, onOpenRole, onRoleChange, onApprove, onReject, onToggleStatus, resettingUserId, updatingRoleUserId, actingUserId }) {
   const isResetting = resettingUserId === user.id;
   const isUpdatingRole = updatingRoleUserId === user.id;
   const isActing = actingUserId === user.id;
   const nextRole = user.is_admin ? "user" : user.is_org_admin ? "user" : "org_admin";
   const isCurrentUser = currentUserId === user.id;
   const isPending = user.status === "pending";
+  const isDisabled = user.status === "disabled";
+  const displayName = user.display_name || user.username;
+  const canToggleStatus = !isCurrentUser && (actorIsAdmin || (!user.is_admin && !user.is_org_admin));
 
   const handleRoleChange = useCallback(() => {
     onRoleChange(user.id, nextRole);
@@ -79,20 +82,37 @@ function UserRow({ user, currentUserId, canManageRoles, onOpenReset, onOpenRole,
             }}
           />
         ) : (
-          <Chip
-            icon={<Icon name={user.is_admin ? "shield" : user.is_org_admin ? "list" : "user"} size={14} />}
-            label={user.is_admin ? "超级管理员" : user.is_org_admin ? "组织管理员" : "普通用户"}
-            sx={{
-              minHeight: 32,
-              padding: "0 14px",
-              borderRadius: "16px",
-              fontSize: 12,
-              fontWeight: 600,
-              backgroundColor: user.is_admin ? "#f0f3ea" : user.is_org_admin ? "#e8f0f5" : "var(--surface-muted)",
-              color: user.is_admin ? "#4f5d3a" : user.is_org_admin ? "#33566b" : "var(--text-muted)",
-              "& .MuiChip-icon": { color: "inherit" },
-            }}
-          />
+          <>
+            <Chip
+              icon={<Icon name={user.is_admin ? "shield" : user.is_org_admin ? "list" : "user"} size={14} />}
+              label={user.is_admin ? "超级管理员" : user.is_org_admin ? "组织管理员" : "普通用户"}
+              sx={{
+                minHeight: 32,
+                padding: "0 14px",
+                borderRadius: "16px",
+                fontSize: 12,
+                fontWeight: 600,
+                backgroundColor: user.is_admin ? "#f0f3ea" : user.is_org_admin ? "#e8f0f5" : "var(--surface-muted)",
+                color: user.is_admin ? "#4f5d3a" : user.is_org_admin ? "#33566b" : "var(--text-muted)",
+                "& .MuiChip-icon": { color: "inherit" },
+              }}
+            />
+            {isDisabled && (
+              <Chip
+                label="已禁用"
+                sx={{
+                  minHeight: 32,
+                  marginLeft: "8px",
+                  padding: "0 14px",
+                  borderRadius: "16px",
+                  fontSize: 12,
+                  fontWeight: 600,
+                  backgroundColor: "var(--surface-muted)",
+                  color: "var(--text-muted)",
+                }}
+              />
+            )}
+          </>
         )}
       </TableCell>
       <TableCell>{user.org_name || "-"}</TableCell>
@@ -158,6 +178,21 @@ function UserRow({ user, currentUserId, canManageRoles, onOpenReset, onOpenRole,
                   </IconButton>
                 </span>
               </Tooltip>
+              {canToggleStatus && (
+                <Tooltip title={isDisabled ? "启用" : "禁用"} arrow>
+                  <span>
+                    <IconButton
+                      type="button"
+                      aria-label={`${isDisabled ? "启用" : "禁用"}：${displayName}`}
+                      onClick={() => onToggleStatus(user)}
+                      disabled={isActing}
+                      size="small"
+                    >
+                      {isActing ? <Spinner size={16} /> : <Icon name={isDisabled ? "check" : "lock"} size={16} />}
+                    </IconButton>
+                  </span>
+                </Tooltip>
+              )}
             </>
           )}
         </div>
@@ -313,6 +348,21 @@ export default function UserManagement({ currentUser }) {
     }
   }, [loadUsers, page, showSuccess]);
 
+  const handleToggleStatus = useCallback(async (user) => {
+    setActingUserId(user.id);
+    const name = user.display_name || user.username;
+    const enabling = user.status === "disabled";
+    try {
+      await updateUserStatus(user.id, enabling ? "active" : "disabled");
+      showSuccess(enabling ? `已重新启用 ${name}` : `已禁用 ${name}`);
+      await loadUsers(page);
+    } catch {
+      // 错误已由全局提示展示
+    } finally {
+      setActingUserId("");
+    }
+  }, [loadUsers, page, showSuccess]);
+
   const handleCreateMember = useCallback(async () => {
     setCreating(true);
     try {
@@ -366,6 +416,7 @@ export default function UserManagement({ currentUser }) {
               <MenuItem value="">全部</MenuItem>
               <MenuItem value="active">正常</MenuItem>
               <MenuItem value="pending">待审批</MenuItem>
+              <MenuItem value="disabled">已禁用</MenuItem>
             </TextField>
           </div>
           <div className="field" style={{ display: "flex", alignItems: "center" }}>
@@ -404,11 +455,13 @@ export default function UserManagement({ currentUser }) {
                   user={user}
                   currentUserId={currentUser?.id}
                   canManageRoles={canManageRoles}
+                  actorIsAdmin={Boolean(currentUser?.is_admin)}
                   onOpenReset={openResetDialog}
                   onOpenRole={openRoleDialog}
                   onRoleChange={handleRoleChange}
                   onApprove={handleApprove}
                   onReject={handleReject}
+                  onToggleStatus={handleToggleStatus}
                   resettingUserId={resettingUserId}
                   updatingRoleUserId={updatingRoleUserId}
                   actingUserId={actingUserId}
