@@ -212,6 +212,14 @@ class AccountDisableTests(unittest.TestCase):
         self.assertEqual(peer_denied.status_code, 403)
         self.assertEqual(peer_denied.json()["detail"], "无权禁用组织管理员")
 
+        peer_pending = self.client.put(
+            f"/api/admin/users/{peer['id']}/status",
+            json={"status": "pending"},
+        )
+        self.assertEqual(peer_pending.status_code, 403)
+        self.assertEqual(peer_pending.json()["detail"], "无权操作组织管理员")
+        self.assertEqual(auth_store.get_user_by_id(peer["id"])["status"], "active")
+
         outsider_denied = self.client.put(
             f"/api/admin/users/{outsider['id']}/status",
             json={"status": "disabled"},

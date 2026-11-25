@@ -194,6 +194,7 @@ def update_user_status(
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权禁用组织管理员")
         if target.get("status") == auth_store.STATUS_DISABLED:
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权启用组织管理员")
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权操作组织管理员")
     try:
         user = auth_store.update_user_status(user_id, payload.status, actor_id=actor["id"])
     except ValueError as exc:
