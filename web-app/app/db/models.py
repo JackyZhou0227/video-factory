@@ -25,7 +25,10 @@ class User(Base):
     __tablename__ = "users"
     __table_args__ = (
         CheckConstraint("role IN ('user', 'org_admin', 'admin')"),
-        CheckConstraint("status IN ('active', 'pending')"),
+        CheckConstraint(
+            "status IN ('active', 'pending', 'disabled')",
+            name="users_status_check",
+        ),
         CheckConstraint("is_default IN (0, 1)"),
         {"comment": "系统用户"},
     )

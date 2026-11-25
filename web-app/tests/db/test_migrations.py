@@ -73,7 +73,7 @@ class AlembicMigrationTests(unittest.TestCase):
                     connection.execute(
                         text("SELECT version_num FROM alembic_version")
                     ).scalar_one(),
-                    "0007",
+                    "0008",
                 )
         finally:
             engine.dispose()
@@ -126,7 +126,7 @@ class AlembicMigrationTests(unittest.TestCase):
                     connection.execute(
                         text("SELECT version_num FROM alembic_version")
                     ).scalar_one(),
-                    "0007",
+                    "0008",
                 )
             with engine.connect() as connection:
                 self.assertEqual(
@@ -187,6 +187,56 @@ class AlembicMigrationTests(unittest.TestCase):
             )
             self.assertEqual(legacy.status, "submitted")
             self.assertEqual(voice_type, "voice_generation")
+        finally:
+            engine.dispose()
+
+    def test_upgrade_from_0007_allows_disabled_user_status(self):
+        from sqlalchemy.exc import IntegrityError
+
+        engine = create_engine_from_url(self.database_url)
+        try:
+            Base.metadata.create_all(engine)
+            with engine.begin() as connection:
+                connection.execute(text("ALTER TABLE users DROP CONSTRAINT IF EXISTS users_status_check"))
+                connection.execute(text(
+                    "ALTER TABLE users ADD CONSTRAINT users_status_check "
+                    "CHECK (status IN ('active', 'pending'))"
+                ))
+                connection.execute(text(
+                    "INSERT INTO users "
+                    "(id, username, display_name, role, status, password_hash, password_salt, "
+                    "password_iterations, is_default, created_at, updated_at) "
+                    "VALUES ('user-1', 'alice', 'Alice', 'user', 'active', 'x', 'y', 1, 0, "
+                    "'2026-11-25T00:00:00+00:00', '2026-11-25T00:00:00+00:00')"
+                ))
+        finally:
+            engine.dispose()
+
+        command.stamp(self._config(), "0007")
+        command.upgrade(self._config(), "head")
+
+        engine = create_engine_from_url(self.database_url)
+        try:
+            with engine.begin() as connection:
+                connection.execute(text("UPDATE users SET status = 'disabled' WHERE id = 'user-1'"))
+                status_value = connection.execute(
+                    text("SELECT status FROM users WHERE id = 'user-1'")
+                ).scalar_one()
+                version = connection.execute(
+                    text("SELECT version_num FROM alembic_version")
+                ).scalar_one()
+            self.assertEqual(status_value, "disabled")
+            self.assertEqual(version, "0008")
+
+            command.downgrade(self._config(), "0007")
+            with engine.connect() as connection:
+                restored = connection.execute(
+                    text("SELECT status FROM users WHERE id = 'user-1'")
+                ).scalar_one()
+            self.assertEqual(restored, "active")
+            with self.assertRaises(IntegrityError):
+                with engine.begin() as connection:
+                    connection.execute(text("UPDATE users SET status = 'disabled' WHERE id = 'user-1'"))
         finally:
             engine.dispose()
 
