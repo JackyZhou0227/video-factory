@@ -252,6 +252,11 @@ def _login(payload: LoginPayload, request: Request, response: Response):
             status_code=status.HTTP_403_FORBIDDEN,
             detail="账号待组织管理员审批，批准后即可登录",
         )
+    if user.get("status") == auth_store.STATUS_DISABLED:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="账号已禁用，请联系管理员",
+        )
 
     auth_store.clear_login_rate_limit(payload.username)
     token, _ = auth_store.create_session(user["id"])

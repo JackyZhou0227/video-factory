@@ -33,7 +33,8 @@ ROLE_USER = "user"
 VALID_ROLES = {ROLE_ADMIN, ROLE_ORG_ADMIN, ROLE_USER}
 STATUS_ACTIVE = "active"
 STATUS_PENDING = "pending"
-VALID_STATUSES = {STATUS_ACTIVE, STATUS_PENDING}
+STATUS_DISABLED = "disabled"
+VALID_STATUSES = {STATUS_ACTIVE, STATUS_PENDING, STATUS_DISABLED}
 
 LOGIN_IP_MAX_ATTEMPTS = 20
 LOGIN_IP_WINDOW_SECONDS = 60
@@ -348,6 +349,21 @@ def _admin_user_count(session: OrmSession) -> int:
             select(func.count())
             .select_from(User)
             .where(User.role == ROLE_ADMIN, User.password_hash != "")
+        )
+        or 0
+    )
+
+
+def _active_admin_count(session: OrmSession) -> int:
+    return int(
+        session.scalar(
+            select(func.count())
+            .select_from(User)
+            .where(
+                User.role == ROLE_ADMIN,
+                User.password_hash != "",
+                User.status == STATUS_ACTIVE,
+            )
         )
         or 0
     )
@@ -745,7 +761,7 @@ def get_user_by_session_token(token: str) -> Optional[dict[str, Any]]:
                 )
             )
 
-    if user is None:
+    if user is None or user.status != STATUS_ACTIVE:
         return None
     with _orm_session() as session:
         org_name = _org_name_for(session, user.org_id)
@@ -888,7 +904,12 @@ def update_user_org(user_id: str, org_id: Optional[str]) -> dict[str, Any]:
         return _public_user(user, org_name)
 
 
-def update_user_status(user_id: str, status: str) -> dict[str, Any]:
+def update_user_status(
+    user_id: str,
+    status: str,
+    *,
+    actor_id: Optional[str] = None,
+) -> dict[str, Any]:
     init_auth_schema()
     next_status = (status or "").strip().lower()
     if next_status not in VALID_STATUSES:
@@ -899,9 +920,22 @@ def update_user_status(user_id: str, status: str) -> dict[str, Any]:
         user = session.scalar(select(User).where(User.id == user_id, User.password_hash != ""))
         if user is None:
             raise ValueError("User not found")
+        if user.status == STATUS_PENDING and next_status == STATUS_DISABLED:
+            raise ValueError("待审批账号请批准或驳回")
+        if user.status == STATUS_DISABLED and next_status == STATUS_PENDING:
+            raise ValueError("已禁用账号只能重新启用")
+        if (
+            next_status == STATUS_DISABLED
+            and user.role == ROLE_ADMIN
+            and user.status == STATUS_ACTIVE
+            and _active_admin_count(session) <= 1
+        ):
+            raise ValueError("至少保留一个可登录的超级管理员")
+        if actor_id == user_id and next_status == STATUS_DISABLED:
+            raise ValueError("不能禁用自己")
         user.status = next_status
         user.updated_at = now
-        if next_status == STATUS_PENDING:
+        if next_status in {STATUS_PENDING, STATUS_DISABLED}:
             session.execute(
                 update(DbSession)
                 .where(DbSession.user_id == user_id, DbSession.revoked_at.is_(None))

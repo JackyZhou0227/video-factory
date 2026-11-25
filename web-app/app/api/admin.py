@@ -35,7 +35,7 @@ class UpdateOrgPayload(BaseModel):
 
 
 class UpdateStatusPayload(BaseModel):
-    status: str = Field(..., pattern="^(active|pending)$")
+    status: str = Field(..., pattern="^(active|pending|disabled)$")
 
 
 class OrganizationPayload(BaseModel):
@@ -183,13 +183,19 @@ def update_user_org(
 def update_user_status(
     user_id: str, payload: UpdateStatusPayload, admin_user: dict = Depends(require_org_scoped_admin)
 ):
+    actor = admin_user[0]
     scope_org_id = admin_user[1]
     target = auth_store.get_user_by_id(user_id)
     if target is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-    ensure_org_scoped_target(admin_user[0], scope_org_id, target)
+    ensure_org_scoped_target(actor, scope_org_id, target)
+    if user_id != actor["id"] and scope_org_id is not None and target.get("role") != "user":
+        if payload.status == auth_store.STATUS_DISABLED:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权禁用组织管理员")
+        if target.get("status") == auth_store.STATUS_DISABLED:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="无权启用组织管理员")
     try:
-        user = auth_store.update_user_status(user_id, payload.status)
+        user = auth_store.update_user_status(user_id, payload.status, actor_id=actor["id"])
     except ValueError as exc:
         raise _http_error(exc) from None
     return {"user": user}
