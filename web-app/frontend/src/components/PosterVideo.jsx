@@ -268,7 +268,7 @@ export default function PosterVideo({ currentUser }) {
   }, [cancelRequest]);
 
   const canGenerate = Boolean(
-    videos.length > 0 && blocks.some((block) => block.text.trim()) && !audioRequired && !generating && !bgmBusy
+    videos.length > 0 && !audioRequired && !generating && !bgmBusy
   );
 
   const videoPanelStatus = useMemo(() => {
@@ -288,8 +288,10 @@ export default function PosterVideo({ currentUser }) {
     },
     {
       label: "大字报模板",
-      detail: `${blocks.filter((block) => block.text.trim()).length} 个文字块`,
-      state: blocks.some((block) => block.text.trim()) ? "completed" : "idle",
+      detail: blocks.some((block) => block.text.trim())
+        ? `${blocks.filter((block) => block.text.trim()).length} 个文字块`
+        : "未填文字，直接处理素材",
+      state: "completed",
       icon: "type",
     },
     {
@@ -944,7 +946,7 @@ export default function PosterVideo({ currentUser }) {
                         <Icon name={isImageMode ? "image" : "video"} size={28} />
                       </div>
                     )}
-                    {blocks.map((block) => (
+                    {blocks.filter((block) => block.text.trim()).map((block) => (
                       <div className="poster-preview-block" key={block.id} style={blockPreviewStyle(block)}>
                         {block.text}
                       </div>
